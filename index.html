@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Seriale di Arduino, bit per bit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: banco di laboratorio, chiaro ed energico, per ragazzi di un tecnico
+   IDEA: la cattura di un analizzatore logico + lo schema a blocchi dell'USART dell'ATmega328P
+   PICTURE: la catena buffer → UDR0 → shift register → linea → shift register → UDR0 → buffer, con i byte che volano
+   COLOUR e TYPE: teal Arduino dominante, fondo scheda, rame per il segnale; IBM Plex Sans + Plex Mono per i bit
+   LAYOUT: percorso a U (scende in A, attraversa la linea, risale in B), poi analizzatore logico, diario e teoria */
+:root{color-scheme:light dark;
+--bg:light-dark(#eaf2f1,#0b2225);--panel:light-dark(#ffffff,#11313a);--panel2:light-dark(#f4f8f8,#0e2a31);
+--ink:light-dark(#0f2629,#e4f1f0);--mute:light-dark(#53696c,#94b4b4);--line:light-dark(#c9dbda,#2a525a);
+--teal:#00979c;--teal2:light-dark(#00777b,#45c9cc);--cu:light-dark(#b45f14,#f0a04b);--warn:light-dark(#c2361b,#ff7b5c);
+--ok:light-dark(#2a7f35,#73d67f);--cell:light-dark(#f1f7f6,#0b262c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.mono,code,pre{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.band{padding:clamp(18px,2.6vw,36px) max(3vw,14px)}
+.wrap{max-width:1400px;margin:0 auto}
+footer{border-top:1px solid var(--line);padding:16px max(3vw,14px) 28px;color:var(--mute);font-size:14px}footer a{color:inherit}
+header.band{background:var(--teal);color:#fff;padding-bottom:20px}
+h1{font-size:clamp(26px,3.4vw,42px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+header p{margin:0;max-width:70ch;opacity:.92}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{background:rgba(255,255,255,.16);border-radius:99px;padding:4px 12px;font-size:14px;white-space:nowrap}
+.bar{position:sticky;top:0;z-index:20;background:var(--panel);border-bottom:1px solid var(--line);padding:10px max(3vw,14px)}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.grp{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grp>span{font-size:13px;color:var(--mute)}
+button,select,input[type=text]{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel2);color:var(--ink);padding:0 14px}
+button{cursor:pointer;font-weight:600}
+button:hover{border-color:var(--teal)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--cu);outline-offset:2px}
+button.pri{background:var(--teal);border-color:var(--teal);color:#fff}
+button.hw{background:var(--cu);border-color:var(--cu);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+input[type=text]{width:12ch;font-family:"IBM Plex Mono",monospace}
+label.ck{display:flex;gap:6px;align-items:center;font-size:15px;min-height:44px}
+input[type=range]{width:110px;accent-color:var(--cu)}
+.now{display:flex;gap:12px;align-items:flex-start;margin:16px auto 0;max-width:1400px;padding:14px 18px;border-radius:14px;background:var(--panel);border:2px solid var(--line);min-height:76px}
+.now .who{flex:none;font-size:13px;font-weight:600;color:#fff;border-radius:8px;padding:3px 10px;background:var(--mute);white-space:nowrap}
+.now .txt{font-size:17px}
+.who.sw{background:var(--teal)}.who.hw{background:var(--cu)}.who.warn{background:var(--warn)}.who.rx{background:#3b7fc4}
+.grid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 250px minmax(0,1fr);
+grid-template-areas:"codeA mid codeB" "txb mid rxb" "udrT mid udrR" "tsr wire rsr"}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;position:relative}
+.card h2{font-size:16px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.card h2 .n{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--teal);color:#fff;font-size:13px}
+.card.hwc h2 .n{background:var(--cu)}
+.cap{font-size:14px;color:var(--mute);margin:0 0 10px}
+.side{font-size:13px;font-weight:700;color:var(--teal2);margin-bottom:4px}
+pre{margin:0;background:var(--panel2);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.55;overflow-x:auto}
+pre .k{color:var(--teal2);font-weight:600}pre .c{color:var(--mute)}
+pre .hl{background:color-mix(in srgb,var(--cu) 28%,transparent);border-radius:4px;transition:background .3s}
+.sc{display:inline-block;padding:0 1px;border-bottom:2px solid transparent}
+.sc.sent{opacity:.35}.sc.next{border-bottom-color:var(--cu);color:var(--cu);font-weight:600}
+.sc.sp{font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 3px;margin:0 1px}
+.ring{position:relative}
+.cells{display:grid;gap:6px;grid-template-columns:repeat(8,minmax(0,1fr))}
+.cell{aspect-ratio:1/1.1;border:2px dashed var(--line);border-radius:10px;display:grid;place-items:center;align-content:center;background:var(--cell);transition:background .3s}
+.cell b{font:600 clamp(17px,1.9vw,24px)/1 "IBM Plex Mono",monospace}
+.cell small{font:13px "IBM Plex Mono",monospace;color:var(--mute)}
+.cell.full{border:2px solid var(--c);background:color-mix(in srgb,var(--c) 20%,var(--panel))}
+.cell.full b{color:var(--c)}
+.incoming{visibility:hidden}
+.ptrs{position:relative;height:30px}
+.ptr{position:absolute;transform:translateX(-50%);transition:left .45s cubic-bezier(.5,0,.3,1);font:700 14px "IBM Plex Mono",monospace;white-space:nowrap;padding:2px 8px;border-radius:6px;color:#fff}
+.ptr.w{background:var(--teal);top:2px}.ptr.r{background:var(--cu);top:4px}
+.idx{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;text-align:center;font:13px "IBM Plex Mono",monospace;color:var(--mute);margin-top:3px}
+.stat{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:14px;color:var(--mute)}
+.stat b{color:var(--ink);font-family:"IBM Plex Mono",monospace}
+.udr{display:flex;gap:12px;align-items:center}
+.udr .gl{flex:none;width:64px;height:64px;border-radius:12px;display:grid;place-items:center;align-content:center;border:2px dashed var(--line);background:var(--cell)}
+.udr .gl b{font:600 24px/1 "IBM Plex Mono",monospace}.udr .gl small{font:13px "IBM Plex Mono",monospace;color:var(--mute)}
+.udr.full .gl{border:2px solid var(--c);background:color-mix(in srgb,var(--c) 20%,var(--panel))}
+.bits{display:grid;gap:4px;flex:1;grid-template-columns:repeat(var(--nb,8),minmax(0,1fr))}
+.bitc{border-radius:7px;border:1.5px solid var(--line);background:var(--cell);display:grid;justify-items:center;padding:4px 0}
+.bitc b{font:600 18px/1.1 "IBM Plex Mono",monospace}
+.bitc small{font:13px "IBM Plex Mono",monospace;color:var(--mute)}
+.bitc.on{border-color:var(--c,var(--teal));background:color-mix(in srgb,var(--c,var(--teal)) 18%,var(--panel))}
+.bitc.st{--c:var(--warn)}.bitc.sp{--c:var(--ok)}
+.bitc.emp b{color:var(--line)}
+.shift .bitc.on{animation:sh .28s ease-out}
+@keyframes sh{from{transform:translateX(-70%);opacity:.3}to{transform:none;opacity:1}}
+.lamps{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.lamp{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--mute)}
+.lamp i{width:14px;height:14px;border-radius:50%;background:var(--line);transition:.25s}
+.lamp.on i{background:var(--ok);box-shadow:0 0 10px var(--ok)}.lamp.on{color:var(--ink)}
+.lamp.bad i{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+.wirec{display:flex;flex-direction:column;justify-content:center}
+.pins{display:flex;justify-content:space-between;font:600 13px "IBM Plex Mono",monospace;color:var(--mute)}
+.trace{position:relative;height:12px;border-radius:6px;margin:6px 0;background:var(--cu);box-shadow:0 0 16px var(--cu);transition:.15s}
+.trace.lo{background:color-mix(in srgb,var(--cu) 25%,var(--panel2));box-shadow:none}
+.pulse{position:absolute;top:-6px;width:24px;height:24px;border-radius:50%;background:#fff;border:4px solid var(--cu);left:0;opacity:0}
+.gnd{height:4px;border-radius:2px;background:var(--mute);opacity:.5;margin-top:10px}
+.lvl{display:flex;align-items:baseline;justify-content:center;gap:10px;margin:10px 0 4px}
+.lvl b{font:700 46px/1 "IBM Plex Mono",monospace;color:var(--cu)}
+.lvl span{font-size:16px;color:var(--mute)}
+.wbit{text-align:center;font-weight:600}
+.mid{display:flex;flex-direction:column;gap:12px}
+.big{font:700 64px/1 "IBM Plex Mono",monospace;text-align:center;color:var(--c,var(--line));margin:4px 0}
+.codes{text-align:center;font:15px "IBM Plex Mono",monospace;color:var(--mute)}
+.codes b{color:var(--ink)}
+.seq{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin-top:8px}
+.seq div{text-align:center;border-radius:5px;background:var(--cell);font:600 15px/1.6 "IBM Plex Mono",monospace;border:1.5px solid transparent}
+.seq div small{display:block;font-size:13px;font-weight:400;color:var(--mute);line-height:1.2;padding-bottom:2px}
+.seq .done{opacity:.4}.seq .cur{border-color:var(--cu);background:color-mix(in srgb,var(--cu) 22%,var(--panel))}
+.flags .lamp{width:100%}
+.tm{font-size:14px;color:var(--mute)}.tm b{color:var(--ink);font-family:"IBM Plex Mono",monospace;white-space:nowrap}
+.rxbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.cons{margin-top:8px;font:14px/1.5 "IBM Plex Mono",monospace;background:var(--panel2);border-radius:10px;padding:8px 12px;min-height:3.2em}
+.cons div:first-child{color:var(--ink);font-weight:600}.cons div{color:var(--mute)}
+.availbig{display:flex;align-items:center;gap:14px;margin-top:10px;padding:10px 14px;border-radius:12px;background:color-mix(in srgb,#3b7fc4 14%,var(--panel));}
+.availbig b{font:700 40px/1 "IBM Plex Mono",monospace;color:#3b7fc4}
+.readout{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:44px;margin-top:8px}
+.readout .tok{min-width:34px;height:38px;border-radius:8px;display:grid;place-items:center;font:600 17px "IBM Plex Mono",monospace;color:#fff;padding:0 6px}
+.lost{color:var(--warn);font-weight:600;font-size:14px}
+.flash{animation:fl .6s 2}@keyframes fl{50%{box-shadow:0 0 0 4px var(--warn)}}
+.badge{display:inline-block;margin-top:8px;font-size:14px;font-weight:600;color:#fff;background:var(--warn);border-radius:8px;padding:3px 10px}
+.fly{position:fixed;z-index:50;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;color:#fff;font:700 20px "IBM Plex Mono",monospace;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:none}
+.tlwrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:6px 0}
+#tl text{font-family:"IBM Plex Mono",monospace}
+.tl-l{fill:var(--mute);font-size:13px}.tl-v{fill:var(--ink);font-size:13px;font-weight:600}
+.tl-f{font-size:14px;font-weight:600}.tl-g{stroke:var(--line);stroke-dasharray:3 3}
+.wave{fill:none;stroke:var(--cu);stroke-width:3.5;stroke-linejoin:round}
+h3{font-size:22px;margin:0 0 10px}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px}
+ol.log{margin:0;padding:0;list-style:none;max-height:340px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+ol.log li{padding:8px 14px;border-bottom:1px solid var(--line);font-size:15px;display:flex;gap:10px}
+ol.log li .who{flex:none;font-size:13px;font-weight:600;color:#fff;border-radius:6px;padding:1px 8px;height:fit-content;background:var(--mute)}
+.theory{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 20px}
+.theory ol{padding-left:22px;margin:0}.theory li{margin-bottom:8px}
+.fix{border-left:4px solid var(--cu);padding:4px 0 4px 14px;margin:0 0 12px}
+.fix b{color:var(--cu)}
+.note{font-size:14px;color:var(--mute)}
+@media(max-width:1080px){.grid{grid-template-columns:minmax(0,1fr);grid-template-areas:"codeA" "txb" "udrT" "tsr" "wire" "rsr" "udrR" "rxb" "codeB" "mid"}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.bar{position:static}.big{font-size:48px}.cell b{font-size:16px}.cell small{display:none}.bitc b{font-size:15px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>Il viaggio di un carattere sulla seriale di Arduino</h1>
+  <p>Dal <code>Serial.print()</code> della scheda A al <code>Serial.read()</code> della scheda B: buffer circolari, registro UDR0, shift register e i bit sulla linea, rallentati quanto basta per vederli.</p>
+  <div class="chips"><span class="chip">USART dell'ATmega328P</span><span class="chip">8N1: 8 bit dati, nessuna parità, 1 stop</span><span class="chip">TX di A → RX di B, GND in comune</span><span class="chip">buffer da 8 celle (nella realtà 64)</span></div>
+ </div>
+</header>
+
+<div class="bar"><div class="wrap">
+ <div class="grp"><span>Frase</span><input type="text" id="msg" value="ciao" maxlength="16" aria-label="Frase da trasmettere"><label class="ck"><input type="checkbox" id="ln"> println (+ CR LF)</label></div>
+ <div class="grp"><span>Scheda A, software</span><button class="pri" id="bAv">Serial.print: avanti ▸</button><button id="bAll">print completa</button></div>
+ <div class="grp"><span>Hardware (nella realtà è automatico)</span><button class="hw" id="bStep">Passo ⏭</button><button id="bAuto">Auto ▶</button><input type="range" id="speed" min="100" max="1500" step="50" value="900" aria-label="Velocità"></div>
+ <button id="bReset">Ricomincia ↺</button>
+</div></div>
+
+<div class="band" style="padding-top:0">
+<div class="now" aria-live="polite"><span class="who" id="nowWho">pronto</span><span class="txt" id="nowTxt"></span></div>
+</div>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+<div class="grid">
+ <section class="card" style="grid-area:codeA">
+  <div class="side">SCHEDA A · trasmette</div>
+  <pre id="codeA"></pre>
+  <div id="blocked"></div>
+ </section>
+
+ <section class="card" style="grid-area:txb">
+  <h2><span class="n">1</span>Buffer di trasmissione (in RAM)</h2>
+  <p class="cap">Serial.print() scrive dove punta W (head); l'interrupt preleva da dove punta R (tail).</p>
+  <div class="ring"><div class="ptrs"><span class="ptr w" id="txW">W ▼</span></div><div class="cells" id="txCells"></div><div class="idx" id="txIdx"></div><div class="ptrs"><span class="ptr r" id="txR">▲ R</span></div></div>
+  <div class="stat" id="txStat"></div>
+ </section>
+
+ <section class="card hwc" style="grid-area:udrT">
+  <h2><span class="n">2</span>Registro UDR0 (trasmissione)</h2>
+  <p class="cap">Il byte aspetta qui mentre lo shift register sta ancora spedendo il precedente.</p>
+  <div class="udr" id="udrTx"></div>
+ </section>
+
+ <section class="card hwc" style="grid-area:tsr">
+  <h2><span class="n">3</span>Shift register di trasmissione</h2>
+  <p class="cap">Aggiunge start e stop e fa uscire un bit per volta verso il pin TX, partendo dal meno significativo.</p>
+  <div class="bits" id="tsrCells" style="--nb:10"></div>
+ </section>
+
+ <section class="card wirec" style="grid-area:wire">
+  <div class="pins"><span>TX · pin 1 (A)</span><span>RX · pin 0 (B)</span></div>
+  <div class="trace" id="trace"><span class="pulse" id="pulse"></span></div>
+  <div class="gnd"></div>
+  <div class="pins"><span>GND</span><span>GND</span></div>
+  <div class="lvl"><b id="wLvl">1</b><span id="wV">5 V</span></div>
+  <div class="wbit" id="wBit">linea a riposo</div>
+ </section>
+
+ <aside class="mid" style="grid-area:mid">
+  <section class="card" id="travel">
+   <h2>Carattere in viaggio</h2>
+   <div class="big" id="bigCh">–</div>
+   <div class="codes" id="codes">nessuno</div>
+   <div class="seq" id="seq"></div>
+   <p class="cap" style="margin:8px 0 0">Ordine dei bit sulla linea: start, d0 … d7, stop.</p>
+  </section>
+  <section class="card flags">
+   <h2>Flag di stato (UCSR0A)</h2>
+   <div class="lamp" id="fUDRE"><i></i>UDRE0: UDR0 di A è libero</div>
+   <div class="lamp" id="fTXC"><i></i>TXC0: trasmissione finita</div>
+   <div class="lamp" id="fRXC"><i></i>RXC0: byte pronto in UDR0 di B</div>
+  </section>
+  <section class="card">
+   <h2>Tempi</h2>
+   <select id="baud" aria-label="Velocità in baud"><option>1200</option><option>4800</option><option selected>9600</option><option>19200</option><option>57600</option><option>115200</option></select>
+   <p class="tm" id="tm"></p>
+  </section>
+ </aside>
+
+ <section class="card hwc" style="grid-area:rsr">
+  <h2><span class="n">5</span>Shift register di ricezione</h2>
+  <p class="cap">Riconosce il fronte di discesa dello start, campiona ogni bit a metà e lo fa entrare da sinistra.</p>
+  <div class="bits shiftbox" id="rsrCells"></div>
+  <div class="lamps"><span class="lamp" id="lStart"><i></i>start rilevato</span><span class="lamp" id="lStop"><i></i>stop valido (1)</span></div>
+ </section>
+
+ <section class="card hwc" style="grid-area:udrR">
+  <h2><span class="n">6</span>Registro UDR0 (ricezione)</h2>
+  <p class="cap">Byte completo: si alza RXC0 e scatta l'interrupt di ricezione.</p>
+  <div class="udr" id="udrRx"></div>
+ </section>
+
+ <section class="card" style="grid-area:rxb" id="rxCard">
+  <h2><span class="n" style="background:#3b7fc4">7</span>Buffer di ricezione (in RAM)</h2>
+  <p class="cap">L'interrupt scrive dove punta W (head); Serial.read() legge dove punta R (tail).</p>
+  <div class="ring"><div class="ptrs"><span class="ptr w" id="rxW">W ▼</span></div><div class="cells" id="rxCells"></div><div class="idx" id="rxIdx"></div><div class="ptrs"><span class="ptr r" id="rxR">▲ R</span></div></div>
+  <div class="availbig"><b id="avail">0</b><span>byte da leggere: è il valore che restituisce <code>Serial.available()</code>, cioè (head − tail) modulo 8</span></div>
+ </section>
+
+ <section class="card" style="grid-area:codeB">
+  <div class="side" style="color:#3b7fc4">SCHEDA B · riceve</div>
+<pre><span id="lB1"><span class="k">void</span> loop() {</span>
+<span id="lAv">  <span class="k">if</span> (Serial.available() &gt; 0) {</span>
+<span id="lRd">    <span class="k">char</span> c = Serial.read();</span>
+  }
+}</pre>
+  <div class="rxbtns"><button id="bAvl" style="border-color:#3b7fc4">Serial.available()</button><button class="pri" id="bRead" style="background:#3b7fc4;border-color:#3b7fc4">Serial.read()</button><button id="bPeek">Serial.peek()</button></div>
+  <div class="cons" id="cons"><div>// premi un pulsante</div></div>
+  <div class="readout" id="readOut"></div>
+ </section>
+</div>
+</div></main>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+ <h3>La «foto» della linea: analizzatore logico</h3>
+ <div class="tlwrap" id="tlWrap"><svg id="tl" height="200"></svg></div>
+ <p class="note" id="tlNote"></p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+ <div><h3>Diario dei passaggi</h3><ol class="log" id="log"></ol></div>
+ <div class="theory">
+  <h3>Come funziona davvero</h3>
+  <div class="fix"><b>Serial.print() non trasmette.</b> Copia tutta la stringa nel buffer di trasmissione in pochi microsecondi e ritorna subito: il programma prosegue mentre la trasmissione avviene da sola, comandata dagli interrupt. Non esiste un tasto «trasmetti»: qui il pulsante Passo serve solo a rallentare l'hardware.</div>
+  <div class="fix"><b>Tra buffer e shift register c'è UDR0.</b> È un doppio buffer: mentre lo shift register spedisce un carattere, il successivo è già pronto in UDR0, così i frame escono uno attaccato all'altro.</div>
+  <div class="fix"><b>Sì, sono shift register.</b> Escono prima il bit meno significativo (LSB) e per ultimo d7. Linea a riposo = 1 (5 V), start = 0, stop = 1: 10 bit per carattere, quindi a 9600 baud al massimo 960 caratteri al secondo.</div>
+  <ol>
+   <li>Il ricevitore campiona la linea più volte per bit (8 o 16 campioni) e decide il valore a metà bit.</li>
+   <li><code>Serial.available()</code> conta soltanto: non sposta nulla. <code>Serial.read()</code> restituisce il byte in R e fa avanzare R; con buffer vuoto restituisce −1. <code>Serial.peek()</code> legge senza spostare R.</li>
+   <li>I buffer sono circolari: su Arduino UNO 64 byte, di cui 63 utilizzabili (una cella resta vuota per distinguere «pieno» da «vuoto»). Qui 8 celle, quindi 7.</li>
+   <li>Buffer di trasmissione pieno: <code>Serial.print()</code> si blocca e aspetta. Buffer di ricezione pieno: i byte nuovi vanno persi, perché nessuno li ha letti in tempo.</li>
+   <li>Dettaglio del codice reale: se buffer e UDR0 sono entrambi vuoti, il primo byte viene scritto direttamente in UDR0 saltando il buffer.</li>
+   <li>Collegamento: TX di A su RX di B, GND in comune, livelli TTL 0/5 V (non RS-232). Su UNO i pin 0 e 1 sono collegati anche al convertitore USB: scollegali mentre carichi lo sketch.</li>
+  </ol>
+ </div>
+</div></section>
+
+<footer><div class="wrap">Autore originale: Prof. Di Filippo Davide · Elettronica · Seriale di Arduino, bit per bit · Codice GPL-3.0-or-later, contenuti CC BY-SA 4.0 (<a href="LICENSE">licenza</a>)</div></footer>
+<script>
+{
+const N=8;
+const $=id=>document.getElementById(id);
+const PAL=['#00979c','#d9822b','#3b7fc4','#c2417a','#5f9a28','#8a63c9'];
+const NAMES=['start bit','d0','d1','d2','d3','d4','d5','d6','d7','stop bit'];
+const SHORT=['ST','d0','d1','d2','d3','d4','d5','d6','d7','SP'];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const glyph=c=>c===' '?'␣':c==='\r'?'CR':c==='\n'?'LF':c;
+const q=c=>"'"+glyph(c)+"'";
+const hex=n=>'0x'+n.toString(16).toUpperCase().padStart(2,'0');
+const bin=n=>{const b=n.toString(2).padStart(8,'0');return b.slice(0,4)+' '+b.slice(4)};
+const cnt=r=>(r.head-r.tail+N)%N;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const bitMs=()=>1600-+$('speed').value;
+const xms=()=>Math.min(900,Math.max(300,bitMs()));
+const tb=()=>1e6/+$('baud').value;
+const fmtT=us=>(us<1000?us.toFixed(1)+' µs':(us/1000).toFixed(2)+' ms').replace('.',',');
+const rect=id=>{const e=$(id);return e?e.getBoundingClientRect():null};
+let S,busy=false,auto=false,nTok=0,nLog=0;
+
+function chars(){return [...$('msg').value,...($('ln').checked?['\r','\n']:[])]}
+function reset(){
+ auto=false;$('bAuto').textContent='Auto ▶';nTok=0;nLog=0;$('log').innerHTML='';
+ S={chars:chars(),sent:0,printAll:false,blocked:false,tx:{buf:Array(N).fill(null),head:0,tail:0},udrTx:null,tsr:null,
+ line:1,bitName:'linea a riposo',rsr:null,udrRx:null,rx:{buf:Array(N).fill(null),head:0,tail:0},read:[],lost:0,tl:[],idle:true,txc:false,cur:null,curK:0,cons:[]};
+ $('cons').innerHTML='<div>// premi un pulsante</div>';
+ render();
+ say('pronto','sw','Premi «Serial.print: avanti» per mettere i caratteri nel buffer di trasmissione, poi «Passo» o «Auto» per far lavorare l\'hardware.',false);
+}
+function say(who,kind,txt,log=true){
+ $('nowWho').textContent=who;$('nowWho').className='who '+kind;$('nowTxt').textContent=txt;
+ if(!log)return;
+ const li=document.createElement('li');li.innerHTML=`<span class="who ${kind}">${++nLog} · ${esc(who)}</span><span>${esc(txt)}</span>`;
+ $('log').prepend(li);while($('log').children.length>60)$('log').lastChild.remove();
+}
+function fly(from,toEl,label,col,ms){
+ return new Promise(res=>{
+  if(!from||!toEl||reduce||!from.width){res();return}
+  const t=toEl.getBoundingClientRect(),d=document.createElement('div');
+  d.className='fly';d.textContent=label;d.style.background=col;
+  const fx=from.left+from.width/2-23,fy=from.top+from.height/2-23;
+  d.style.left=fx+'px';d.style.top=fy+'px';document.body.appendChild(d);
+  toEl.classList.add('incoming');
+  const dx=t.left+t.width/2-23-fx,dy=t.top+t.height/2-23-fy;
+  const a=d.animate([{transform:'translate(0,0) scale(1)'},{transform:`translate(${dx/2}px,${dy/2-40}px) scale(1.3)`,offset:.5},{transform:`translate(${dx}px,${dy}px) scale(1)`}],{duration:ms,easing:'cubic-bezier(.5,0,.3,1)'});
+  a.onfinish=()=>{d.remove();toEl.classList.remove('incoming');res()};
+ });
+}
+function retrig(id){const e=$(id);e.classList.remove('shift');void e.offsetWidth;e.classList.add('shift')}
+
+/* ---------- software ---------- */
+function printOne(manual){
+ if(S.sent>=S.chars.length){if(manual)say('Serial.print()','sw','Stringa già copiata tutta nel buffer.');return false}
+ const r=S.tx;
+ if(cnt(r)===N-1){S.blocked=true;render();if(manual)say('Serial.print()','warn',`Buffer di trasmissione pieno (${N-1} byte): Serial.print() resta bloccata finché l'interrupt non libera una cella.`);return false}
+ const ch=S.chars[S.sent],from=rect('s-'+S.sent),i=r.head;
+ const t={ch,code:ch.charCodeAt(0),col:PAL[nTok%PAL.length],n:nTok++};
+ r.buf[i]=t;r.head=(i+1)%N;S.sent++;S.blocked=false;render();
+ say('Serial.print()','sw',`${q(ch)} (ASCII ${t.code}) viene scritto nella cella ${i} del buffer, dove punta W (head). W avanza a ${r.head}. Celle ancora libere: ${N-1-cnt(r)}.`);
+ fly(from,$('tx-'+i),glyph(ch),t.col,xms());return true;
+}
+function fillPrint(){
+ if(!S.printAll)return;
+ while(S.sent<S.chars.length&&cnt(S.tx)<N-1)printOne(false);
+ if(S.sent>=S.chars.length){S.printAll=false;S.blocked=false}else S.blocked=true;
+ render();
+}
+function con(t){S.cons.unshift(t);S.cons=S.cons.slice(0,4);$('cons').innerHTML=S.cons.map(x=>`<div>${esc(x)}</div>`).join('')}
+function hl(id){const e=$(id);e.classList.add('hl');setTimeout(()=>e.classList.remove('hl'),900)}
+function doAvail(){const n=cnt(S.rx);hl('lAv');con(`Serial.available() → ${n}`);
+ say('Serial.available()','rx',`Restituisce ${n}: è la differenza fra W (${S.rx.head}) e R (${S.rx.tail}) modulo ${N}. Non sposta i puntatori, conta soltanto i byte in attesa.`)}
+function doRead(peek){
+ const r=S.rx;hl('lRd');const fn=peek?'Serial.peek()':'Serial.read()';
+ if(!cnt(r)){con(`${fn} → -1`);say(fn,'rx',`Restituisce -1: il buffer è vuoto (W = R = ${r.tail}). Per questo prima si controlla Serial.available().`);return}
+ const i=r.tail,t=r.buf[i];
+ if(peek){con(`Serial.peek() → ${q(t.ch)} (${t.code})`);say(fn,'rx',`Restituisce ${q(t.ch)} leggendo la cella ${i}, ma R non si sposta: la prossima read() darà lo stesso carattere.`);return}
+ const from=rect('rx-'+i);r.buf[i]=null;r.tail=(i+1)%N;S.read.push(t);render();
+ con(`Serial.read() → ${q(t.ch)} (${t.code})`);
+ say(fn,'rx',`Restituisce ${q(t.ch)} (ASCII ${t.code}) dalla cella ${i}, dove punta R (tail). R avanza a ${r.tail}: ora available() vale ${cnt(r)}.`);
+ const tg=$('readOut').lastElementChild;fly(from,tg,glyph(t.ch),t.col,xms());
+}
+
+/* ---------- hardware ---------- */
+function next(){
+ if(S.rsr&&S.rsr.done)return 'RXDONE';
+ if(S.udrRx)return 'ISRRX';
+ if(!S.tsr&&S.udrTx)return 'LOAD';
+ if(!S.udrTx&&cnt(S.tx)>0)return 'UDRE';
+ if(S.tsr)return 'BIT';
+ return null;
+}
+const EV={
+ async UDRE(){const r=S.tx,i=r.tail,t=r.buf[i],from=rect('tx-'+i);r.buf[i]=null;r.tail=(i+1)%N;S.udrTx=t;S.txc=false;render();
+  say('Interrupt UDRE','hw',`UDR0 è libero, quindi scatta l'interrupt: preleva ${q(t.ch)} dalla cella ${i} (dove punta R, tail) e lo scrive in UDR0. R avanza a ${r.tail}.`);
+  await fly(from,$('udrTx'),glyph(t.ch),t.col,xms())},
+ async LOAD(){const t=S.udrTx,from=rect('udrTx');S.tsr={t,bits:[0,...[...Array(8)].map((_,j)=>(t.code>>j)&1),1],k:0};S.udrTx=null;S.cur=t;S.curK=0;render();
+  say('USART di A','hw',`${q(t.ch)} passa da UDR0 allo shift register, che aggiunge start bit (0) e stop bit (1): 10 bit in tutto. UDR0 si libera e UDRE0 torna a 1.`);
+  await fly(from,$('tsrCells'),glyph(t.ch),t.col,xms())},
+ async BIT(){const T=S.tsr,k=T.k,b=T.bits[k],t=T.t;
+  if(k===0&&S.idle&&S.tl.length)S.tl.push({gap:true});
+  S.idle=false;S.line=b;S.bitName=NAMES[k];T.k++;S.curK=T.k;
+  S.tl.push({lvl:b,lab:SHORT[k],f:t.n,col:t.col,ch:t.ch,code:t.code});
+  if(k===0)S.rsr={bits:[],stop:null,done:false,t};else if(k<9)S.rsr.bits.push(b);else{S.rsr.stop=b===1;S.rsr.done=true}
+  if(T.k===10){S.tsr=null;if(!S.udrTx&&cnt(S.tx)===0)S.txc=true}
+  render();retrig('tsrCells');if(k>0&&k<9)retrig('rsrCells');
+  const T1=fmtT(tb());
+  say('Linea','hw',k===0?`Start bit: la linea, a riposo alta (1 = 5 V), scende a 0 per un tempo di bit (${T1}). B vede il fronte di discesa e si sincronizza.`
+   :k<9?`Bit d${k-1} = ${b} di ${q(t.ch)}: esce dallo shift register di A (prima il meno significativo). B lo campiona a metà bit e lo fa entrare nel suo shift register.`
+   :`Stop bit: la linea torna a 1. Frame di ${q(t.ch)} completo: 10 bit in ${fmtT(10*tb())}.`);
+  const p=$('pulse');if(!reduce)p.animate([{left:'0%',opacity:1},{left:'calc(100% - 24px)',opacity:1}],{duration:bitMs()*.85,easing:'linear'});
+  await sleep(bitMs())},
+ async RXDONE(){const R=S.rsr,from=rect('rsrCells');const code=R.bits.reduce((a,b,j)=>a|(b<<j),0);S.udrRx={...R.t,code};S.rsr=null;render();
+  say('USART di B','hw',`Stop valido: gli 8 bit passano dallo shift register a UDR0 di B: ${bin(code)} = ${hex(code)} = ${q(R.t.ch)}. Si alza il flag RXC0.`);
+  await fly(from,$('udrRx'),glyph(R.t.ch),R.t.col,xms())},
+ async ISRRX(){const t=S.udrRx,r=S.rx,from=rect('udrRx');S.udrRx=null;
+  if(cnt(r)===N-1){S.lost++;render();$('rxCard').classList.remove('flash');void $('rxCard').offsetWidth;$('rxCard').classList.add('flash');
+   say('Interrupt RX','warn',`Buffer di ricezione pieno (${N-1} byte non ancora letti): l'interrupt scarta ${q(t.ch)}. Il dato è perso! Serve leggere più spesso con Serial.read().`);await sleep(xms());return}
+  const i=r.head;r.buf[i]=t;r.head=(i+1)%N;render();
+  say('Interrupt RX','rx',`L'interrupt copia ${q(t.ch)} da UDR0 nella cella ${i} del buffer di ricezione (dove punta W, head). W avanza a ${r.head}: ora Serial.available() = ${cnt(r)}.`);
+  await fly(from,$('rx-'+i),glyph(t.ch),t.col,xms())}
+};
+async function step(){
+ if(busy)return true;
+ const e=next();
+ if(!e){if(!S.idle||S.line!==1){S.idle=true;S.line=1;S.bitName='linea a riposo';render()}
+  if(!auto||!step.saidIdle){say('Linea','hw',S.sent<S.chars.length?'Niente da trasmettere: la linea resta alta (1). Aggiungi caratteri con Serial.print.':'Tutto trasmesso: la linea resta a riposo, alta (1).',!auto);step.saidIdle=true}
+  return false}
+ step.saidIdle=false;busy=true;$('bStep').disabled=true;
+ try{await EV[e]()}finally{busy=false;$('bStep').disabled=auto}
+ fillPrint();render();return true;
+}
+async function runAuto(){while(auto){const did=await step();if(!did)await sleep(250)}}
+
+/* ---------- render ---------- */
+function ptr(id,i){const e=$(id),old=+(e.dataset.i??i);if(i<old){e.style.transition='none';requestAnimationFrame(()=>requestAnimationFrame(()=>e.style.transition=''))}e.dataset.i=i;e.style.left=`${(i+.5)/N*100}%`}
+function ring(p,r){
+ $(p+'Cells').innerHTML=r.buf.map((t,i)=>t?`<div class="cell full" id="${p}-${i}" style="--c:${t.col}"><b>${esc(glyph(t.ch))}</b><small>${hex(t.code)}</small></div>`:`<div class="cell" id="${p}-${i}"></div>`).join('');
+ ptr(p+'W',r.head);ptr(p+'R',r.tail);
+}
+function udr(id,t){
+ const e=$(id);e.className='udr'+(t?' full':'');if(t)e.style.setProperty('--c',t.col);
+ e.innerHTML=`<div class="gl"><b>${t?esc(glyph(t.ch)):'–'}</b><small>${t?hex(t.code):'vuoto'}</small></div><div class="bits">${[7,6,5,4,3,2,1,0].map(j=>t?`<div class="bitc on" style="--c:${t.col}"><b>${(t.code>>j)&1}</b><small>d${j}</small></div>`:`<div class="bitc emp"><b>·</b><small>d${j}</small></div>`).join('')}</div>`;
+}
+function render(){
+ ring('tx',S.tx);ring('rx',S.rx);
+ const idx=[...Array(N)].map((_,i)=>`<span>${i}</span>`).join('');$('txIdx').innerHTML=idx;$('rxIdx').innerHTML=idx;
+ const n=cnt(S.tx);$('txStat').innerHTML=`<span>in coda: <b>${n}</b></span><span>Serial.availableForWrite(): <b>${N-1-n}</b></span>`;
+ udr('udrTx',S.udrTx);udr('udrRx',S.udrRx);
+ // codice A
+ const ln=$('ln').checked,base=S.chars.length-(ln?2:0);
+ const sc=S.chars.map((c,i)=>`<span id="s-${i}" class="sc${i<S.sent?' sent':''}${i===S.sent?' next':''}${i>=base?' sp':''}">${esc(i>=base?glyph(c):c)}</span>`);
+ $('codeA').innerHTML=`<span class="k">void</span> setup() {\n  Serial.begin(${$('baud').value}); <span class="c">// 8N1</span>\n  Serial.${ln?'println':'print'}("${sc.slice(0,base).join('')}")${ln?' <span class="c">// +</span>'+sc.slice(base).join(''):''};\n}\n<span class="k">void</span> loop() { }`;
+ $('blocked').innerHTML=S.blocked?'<span class="badge">Serial.print() bloccata: aspetta una cella libera</span>':'';
+ $('bAv').disabled=S.sent>=S.chars.length;$('bAll').disabled=S.sent>=S.chars.length;
+ // TSR
+ let h='';for(let p=0;p<10;p++){const T=S.tsr,ix=T?T.k+(9-p):99;
+  if(T&&ix<10){const b=T.bits[ix],c=ix===0?' st':ix===9?' sp':'';h+=`<div class="bitc on${c}" style="${c?'':'--c:'+T.t.col}"><b>${b}</b><small>${SHORT[ix]}</small></div>`}
+  else h+=`<div class="bitc emp"><b>·</b><small>&nbsp;</small></div>`}
+ $('tsrCells').innerHTML=h;
+ // RSR
+ const R=S.rsr,j=R?R.bits.length:0;h='';
+ for(let p=0;p<8;p++){if(p<j){const bi=j-1-p;h+=`<div class="bitc on" style="--c:${R.t.col}"><b>${R.bits[bi]}</b><small>d${bi}</small></div>`}else h+=`<div class="bitc emp"><b>·</b><small>&nbsp;</small></div>`}
+ $('rsrCells').innerHTML=h;
+ $('lStart').className='lamp'+(R?' on':'');$('lStop').className='lamp'+(R&&R.stop!==null?(R.stop?' on':' bad'):'');
+ // linea
+ $('trace').className='trace'+(S.line?'':' lo');$('wLvl').textContent=S.line;$('wV').textContent=S.line?'5 V':'0 V';$('wBit').textContent=S.bitName;
+ // in viaggio
+ const t=S.cur;$('travel').style.setProperty('--c',t?t.col:'');$('bigCh').textContent=t?glyph(t.ch):'–';
+ $('codes').innerHTML=t?`ASCII <b>${t.code}</b> · <b>${hex(t.code)}</b><br><b>${bin(t.code)}</b> (d7 … d0)`:'nessuno';
+ $('seq').innerHTML=t?[0,...[...Array(8)].map((_,j)=>(t.code>>j)&1),1].map((b,i)=>`<div class="${i<S.curK-1?'done':i===S.curK-1?'cur':''}">${b}<small>${SHORT[i]}</small></div>`).join(''):'';
+ $('fUDRE').className='lamp'+(S.udrTx?'':' on');$('fTXC').className='lamp'+(S.txc?' on':'');$('fRXC').className='lamp'+(S.udrRx?' on':'');
+ const T1=tb(),bd=+$('baud').value;
+ $('tm').innerHTML=`1 bit dura <b>${fmtT(T1)}</b><br>1 carattere (10 bit) <b>${fmtT(10*T1)}</b><br>al massimo <b>${Math.floor(bd/10)}</b> caratteri/s<br>la frase intera: <b>${fmtT(10*T1*S.chars.length)}</b>`;
+ // ricezione
+ $('avail').textContent=cnt(S.rx);
+ $('readOut').innerHTML='<span class="note">Letti: </span>'+S.read.map(x=>`<span class="tok" style="background:${x.col}">${esc(glyph(x.ch))}</span>`).join('')+'<span class="tok" style="background:transparent;min-width:8px"></span>'+(S.lost?`<span class="lost">byte persi: ${S.lost}</span>`:'');
+ drawTL();
+}
+function drawTL(){
+ const svg=$('tl'),BW=38,G=54,X0=70,top=40,yH=76,yL=124,H=196;let x=X0;
+ const segs=S.tl.map(e=>{const s={...e,x,w:e.gap?G:BW};x+=s.w;return s});
+ const W=Math.max(x+40,$('tlWrap').clientWidth-2);
+ svg.setAttribute('width',W);svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ let h=`<text x="8" y="${yH+5}" class="tl-l">1·5 V</text><text x="8" y="${yL+5}" class="tl-l">0·0 V</text>`;
+ const fr={};segs.forEach(s=>{if(!s.gap){(fr[s.f]=fr[s.f]||{x:s.x,w:0,col:s.col,ch:s.ch,code:s.code}).w+=s.w}});
+ Object.values(fr).forEach(f=>{h+=`<rect x="${f.x}" y="${top}" width="${f.w}" height="${yL-top+12}" rx="6" fill="${f.col}" opacity=".14"/><text x="${f.x+8}" y="${top-12}" class="tl-f" fill="${f.col}">${esc(glyph(f.ch))}  ${hex(f.code)}  ·  ${fmtT(10*tb())}</text>`});
+ segs.forEach(s=>{const cx=s.x+s.w/2;
+  if(s.gap){h+=`<text x="${cx}" y="${yL+40}" class="tl-l" text-anchor="middle">riposo</text>`;return}
+  h+=`<line x1="${s.x}" x2="${s.x}" y1="${top}" y2="${yL+12}" class="tl-g"/><text x="${cx}" y="${(s.lvl?yH:yL)-9}" class="tl-v" text-anchor="middle">${s.lvl}</text><text x="${cx}" y="${yL+40}" class="tl-l" text-anchor="middle">${s.lab}</text>`});
+ let d=`M${X0-20} ${yH} L${X0} ${yH}`;segs.forEach(s=>{const y=(s.gap||s.lvl)?yH:yL;d+=` L${s.x} ${y} L${s.x+s.w} ${y}`});d+=` L${W} ${yH}`;
+ h+=`<path d="${d}" class="wave"/>`;
+ if(!segs.length)h+=`<text x="${X0+10}" y="${yL+40}" class="tl-l">La linea è a riposo, alta: i frame compariranno qui.</text>`;
+ svg.innerHTML=h;$('tlWrap').scrollLeft=W;
+ $('tlNote').textContent=`Ogni colonna è un tempo di bit (${fmtT(tb())} a ${$('baud').value} baud). Il bit si legge al centro della colonna; prima esce d0, l'ultimo dei dati è d7.`;
+}
+
+/* ---------- eventi UI ---------- */
+$('msg').addEventListener('input',()=>{const v=$('msg').value.replace(/[^\x20-\x7E]/g,'');if(v!==$('msg').value)$('msg').value=v;reset()});
+$('ln').addEventListener('change',reset);
+$('bReset').addEventListener('click',reset);
+$('bAv').addEventListener('click',()=>printOne(true));
+$('bAll').addEventListener('click',()=>{S.printAll=true;fillPrint();if(S.blocked)say('Serial.print()','warn','Il buffer non basta per tutta la stringa: Serial.print() resta bloccata e copia il resto man mano che l\'interrupt libera le celle.')});
+$('bStep').addEventListener('click',()=>step());
+$('bAuto').addEventListener('click',()=>{auto=!auto;$('bAuto').textContent=auto?'Pausa ⏸':'Auto ▶';$('bStep').disabled=auto||busy;if(auto)runAuto()});
+$('bAvl').addEventListener('click',doAvail);
+$('bRead').addEventListener('click',()=>doRead(false));
+$('bPeek').addEventListener('click',()=>doRead(true));
+$('baud').addEventListener('change',render);
+const ro=new ResizeObserver(()=>drawTL());ro.observe($('tlWrap'));
+reset();
+}
+</script>
+</body>
+</html>
